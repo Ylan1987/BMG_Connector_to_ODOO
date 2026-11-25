@@ -323,7 +323,7 @@ def crear_pedido_venta(odoo_api, trabajos, cliente_id, oportunidad_id, cliente_f
                 'Orientación': mapeos.PRODUCT_ORIENTATION_VERTICAL if height >= width else mapeos.PRODUCT_ORIENTATION_LANDSCAPE,
                 'Sangrado': mapeos.PRODUCT_BLEED_YES if safe_float_conversion(trabajo.get('bleed')) > 0 else mapeos.PRODUCT_BLEED_NO,
                 'Tamaño Producción': _determinar_tamano_produccion(width, height),
-                'Termosellado individual': mapeos.PRODUCT_SEALING_YES if trabajo.get('sealing') == 'YES' else mapeos.PRODUCT_SEALING_NO,
+                'Termosellado individual': mapeos.PRODUCT_SEALING_YES if (trabajo.get('sealing') or '').strip().upper() in ('YES', 'TERUNI') else mapeos.PRODUCT_SEALING_NO,
             }
             atributos_custom = {'Título': trabajo.get('title'), 'ISBN': trabajo.get('code'), 'PAP': limpiar_id(trabajo.get('title_id'), 'PAP'), 'Espesor de lomo (en mm)': str(trabajo.get('spine', '0')), 'Tamaño cerrado (cm)': f"{width/10}x{height/10}", 'Páginas ByN': str(trabajo.get('bw_pages', '0')), 'Páginas color': str(trabajo.get('color_pages', '0'))}
             flaps_width = safe_float_conversion(trabajo.get('flaps_width'))
