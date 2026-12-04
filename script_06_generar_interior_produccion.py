@@ -23,6 +23,15 @@ def limpiar_id(id_original, prefijo):
     id_sin_prefijo = id_original[len(prefijo):] if id_original.startswith(prefijo) else id_original
     return id_sin_prefijo.lstrip('0')
 
+def _a_int(valor):
+    """BMG manda estos campos a veces como int y a veces como texto (o vacio)."""
+    try: return int(str(valor).strip() or 0)
+    except (TypeError, ValueError): return 0
+
+def _es_todo_color(trabajo):
+    """Libro 100% color: ninguna pagina en blanco y negro y al menos una a color."""
+    return _a_int(trabajo.get('bw_pages')) == 0 and _a_int(trabajo.get('color_pages')) > 0
+
 def obtener_cajas_normalizadas_pypdf(ruta_archivo):
     import pypdf
     try:
@@ -53,8 +62,9 @@ def obtener_cajas_normalizadas_pypdf(ruta_archivo):
             return res
     except: return None
 
-def encontrar_archivo_mas_reciente(directorio, title_id_limpio, tipo_archivo, order_type):
+def encontrar_archivo_mas_reciente(directorio, title_id_limpio, tipo_archivo, order_type, es_todo_color=False):
     archivos_aptos = []; archivos_coherencia = []; archivos_totales = []
+    archivos_aptos_color = []
     es_edist = order_type == 'eDistrib. 1 a 1'
     
     PATRON_MASTER = r"MASTER"; PATRON_CONTENIDO = r"(CONTENT|CONTENIDO|INTERIOR)"
@@ -66,6 +76,12 @@ def encontrar_archivo_mas_reciente(directorio, title_id_limpio, tipo_archivo, or
     PALABRAS_NO_VALIDADAS = r"(MASTER|ORIGINAL|BACKUP|COMPROBACION|PRUEBA|MUESTRA|TRIMBOX|IMPO|MASTER_LOW|ORIGINAL_LOW)"
 
     patron_apto_pod = re.compile(f"^{re.escape(title_id_limpio)}_CONTENIDO_BN.*_(\\d+)\\.pdf$", re.IGNORECASE)
+    # Fallback estricto para libros 100% color (bw_pages = 0 y color_pages > 0):
+    # algunos editores suben el interior como *_CONTENIDO_COLOR_..._N.pdf en vez de
+    # la convencion *_CONTENIDO_BN_..._N.pdf (2026-11: titulos 1601812 y 1602199 de
+    # BMG Colombia). Solo se usa si NO hay ningun BN en la carpeta, para no cambiar
+    # que archivo se elige en los titulos que ya funcionan.
+    patron_apto_color = re.compile(f"^{re.escape(title_id_limpio)}_CONTENIDO_COLOR.*_(\\d+)\\.pdf$", re.IGNORECASE)
     patron_master_tipo = re.compile(PATRON_CONTENIDO, re.IGNORECASE)
     patron_tipo_gen = re.compile(PATRON_CONTENIDO_GEN, re.IGNORECASE)
     patron_no_validado = re.compile(PALABRAS_NO_VALIDADAS, re.IGNORECASE)
@@ -83,18 +99,27 @@ def encontrar_archivo_mas_reciente(directorio, title_id_limpio, tipo_archivo, or
             is_master = re.search(PATRON_MASTER, f, re.IGNORECASE)
             _m_apto = patron_apto_pod.match(f)
             match_pod = _m_apto if _m_apto and not patron_no_validado.search(f) else None
+            _m_color = patron_apto_color.match(f) if es_todo_color else None
+            match_color = _m_color if _m_color and not patron_no_validado.search(f) else None
 
             if es_edist and is_master and patron_master_tipo.search(f):
                 archivos_coherencia.append({'fecha': mtime, 'ruta': ruta, 'nombre': f})
             elif not es_edist and match_pod:
                 archivos_aptos.append({'version': int(match_pod.group(1)), 'fecha': mtime, 'ruta': ruta, 'nombre': f})
+            elif not es_edist and match_color:
+                archivos_aptos_color.append({'version': int(match_color.group(1)), 'fecha': mtime, 'ruta': ruta, 'nombre': f})
 
         if es_edist:
             if not archivos_coherencia: return None, "No se encontró un archivo MASTER de interior."
             mejor = max(archivos_coherencia, key=lambda x: x['fecha'])
             return mejor['ruta'], None
         else:
-            if not archivos_aptos: return None, "No se encontró un archivo validado (*_CONTENIDO_BN_..._X.pdf)."
+            if not archivos_aptos and archivos_aptos_color:
+                archivos_aptos = archivos_aptos_color
+            if not archivos_aptos:
+                patrones = "*_CONTENIDO_BN_..._X.pdf"
+                if es_todo_color: patrones += " ni *_CONTENIDO_COLOR_..._X.pdf"
+                return None, f"No se encontró un archivo validado ({patrones})."
             mejor = max(archivos_aptos, key=lambda x: (x['fecha'], x['version']))
             if archivos_totales:
                 posterior = max(archivos_totales, key=lambda x: x['fecha'])
@@ -600,7 +625,8 @@ def run():
         rt = t.get('ruta_trabajo')
         tid = limpiar_id(t.get('title_id', ''), 'PAP')
         if rt:
-            r_orig, error_msg = encontrar_archivo_mas_reciente(rt, tid, 'CONTENIDO', t.get('order_type', ''))
+            r_orig, error_msg = encontrar_archivo_mas_reciente(rt, tid, 'CONTENIDO', t.get('order_type', ''),
+                                                               _es_todo_color(t))
             if r_orig:
                 t['ruta_archivo_contenido'] = r_orig
                 res = procesar_interior(t)
