@@ -563,7 +563,16 @@ def procesar_interior(trabajo_actual):
         
         doc.close()
 
-        imposed_doc.insert_pdf(doc_orden_trabajo, start_at=0)
+        # La orden de trabajo va en una hoja del mismo papel que el interior, con
+        # el A4 a tamaño real y centrado, para que no se corte al imprimir. Si el
+        # papel va apaisado (2up), el A4 entra acostado.
+        hoja_ot = imposed_doc.new_page(pno=0, width=papel_w_pts, height=papel_h_pts)
+        ot_w, ot_h = doc_orden_trabajo[0].rect.width, doc_orden_trabajo[0].rect.height
+        apaisado = papel_w_pts > papel_h_pts
+        if apaisado: ot_w, ot_h = ot_h, ot_w
+        x_ot, y_ot = (papel_w_pts - ot_w) / 2, (papel_h_pts - ot_h) / 2
+        hoja_ot.show_pdf_page(fitz.Rect(x_ot, y_ot, x_ot + ot_w, y_ot + ot_h), doc_orden_trabajo, 0,
+                              rotate=90 if apaisado else 0)
 
         rutas_guardadas = []
         rutas_destino_base = []
