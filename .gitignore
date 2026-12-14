@@ -10,3 +10,19 @@ chat20260608
 .gemini/
 .env
 common/mapeos_local.py
+
+# Logs rotados (sistema_bmg.log.AAAA-MM-DD) y salidas de errores pegadas
+*.log.*
+error
+error *
+# Salidas de corridas y diagnósticos
+out*.txt
+log_*.txt
+batch_*.txt
+*_resultado.json
+nul
+/python
+# Scripts de prueba de un solo uso
+_tmp_*.py
+# Claves y credenciales
+*.key
