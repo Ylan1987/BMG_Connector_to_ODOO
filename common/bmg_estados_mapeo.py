@@ -51,7 +51,7 @@ BMG_STATUS_MAP = {
     19: "Producción coordinada",
     20: "Tapa Guillotinada",
     21: "Tapa Laminada",
-    22: "Pendiente de Encuadernar",
+    22: "Pendiente de guillotinado inicial",
     23: "Encuadernando",
     24: "Encuadernado finalizado",
     25: "Producido",
@@ -79,7 +79,7 @@ BMG_STATUS_MAP = {
     47: "ANTICIPO RECIBIDO",
     48: "TAPA PROVISTA PENDIENTE",
     49: "Tapa Impresa",
-    51: "Interior Guillotinado",
+    51: "Guillotinado inicial terminado",
     52: "En Embalaje",
     53: "FACTURADO",
     59: "En Impresión Interior ByN",
@@ -227,7 +227,7 @@ MAPEO_ESTADOS_BMG = {
         'estado_disponible': None,
         'estado_en_progreso': None,
         'estado_completado': {
-            'POD': 22,   # Pendiente de Encuadernar (POD)
+            'POD': 22,   # Pendiente de guillotinado inicial (POD)
             'eDist': 105 # Compaginado (eDist)
         }
     },

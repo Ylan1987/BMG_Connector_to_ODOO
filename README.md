@@ -40,4 +40,5 @@ El corazón del sistema es el **`00_orquestador.py`**, el cual se ejecuta perió
 
 ## 📚 Documentación Adicional
 - Para ver el detalle técnico exhaustivo de cada campo y función, consultar el [MANUAL_DE_APLICACION.md](./MANUAL_DE_APLICACION.md).
+- Para ver el flujo de estados de los pedidos POD en Bibliomanager, qué estado manda V2.0 en cada operación y cómo editar la configuración de estados en BMG, consultar [ESTADOS_BMG.md](./ESTADOS_BMG.md).
 - Para ver el registro histórico de parches y decisiones de diseño tomadas recientemente, consultar el [GEMINI.md](./GEMINI.md).
