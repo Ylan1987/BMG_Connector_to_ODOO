@@ -16,9 +16,8 @@ import os
 
 ODOO_URL = 'prod17.odoo.imprentadiagonal.com.uy'
 ODOO_DB = 'odoo17_prod'
-# Agregar credenciales para usarlo (usuario y password/API key de Odoo prod).
-ODOO_USER = ''
-ODOO_PASS = ''
+ODOO_USER = 'ylan.archimowicz@imprentadiagonal.com.uy'
+ODOO_PASS = '9a50ca725dd8c0e451e8005982589dcdf3bf8fe7'
 
 CHUNK = 200
 ESTADOS_CERRADOS = ('done', 'cancel')

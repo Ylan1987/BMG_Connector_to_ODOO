@@ -40,9 +40,8 @@ ESTADOS_OK = {43, 204, 53, 205}  # Entregado POD/eDist, Facturado POD/eDist
 
 
 def conectar_odoo():
-    # Agregar credenciales para usarlo (usuario y password/API key de Odoo prod).
-    ODOO_USER = ''
-    ODOO_PASS = ''
+    ODOO_USER = 'ylan.archimowicz@imprentadiagonal.com.uy'
+    ODOO_PASS = '9a50ca725dd8c0e451e8005982589dcdf3bf8fe7'
     odoo = odoorpc.ODOO('prod17.odoo.imprentadiagonal.com.uy', protocol='jsonrpc+ssl', port=443)
     odoo.login('odoo17_prod', ODOO_USER, ODOO_PASS)
     return odoo
@@ -52,13 +51,29 @@ def conectar_bmg():
     return Client(mapeos.WSDL_URL)
 
 
-def _orden_cierre(nombre_producto):
+def _orden_cierre(default_code):
     """Orden obligatorio de cierre de OF: interior (color y/o ByN) -> tapa -> libro final.
     Cerrar en otro orden puede hacer fallar el 'Consumption Warning' o dejar
-    componentes sin producir cuando el libro los necesita."""
-    if nombre_producto.startswith('[COMP-INT-COLOR]') or nombre_producto.startswith('[INTERIOR]'):
+    componentes sin producir cuando el libro los necesita.
+
+    BUG encontrado y corregido 2026-08-14: antes esto miraba
+    product_id[1] (el display_name que Odoo arma como
+    "[default_code] nombre" cuando el producto tiene default_code) y
+    comparaba .startswith('[TAPA]')/'[INTERIOR]' - pero script_05 SIEMPRE
+    les pone default_code a estos componentes (ej. 'COMP-TAPA-...',
+    'COMP-INT-...'), asi que el display_name real es
+    "[COMP-TAPA-PED...] [TAPA] Titulo", que NUNCA empieza con '[TAPA]' -
+    el chequeo fallaba siempre y todo caia en el default (2, como si fuera
+    el libro), dejando el orden real librado al orden de busqueda de Odoo
+    (no garantizado). Confirmado con datos reales: P81621 cerro
+    libro->tapa->interior (al reves) sin ningun error de Odoo. Ahora se
+    usa default_code (un campo separado, sin mezclar con el nombre) que
+    identifica el tipo de forma inequivoca."""
+    if not default_code:
+        return 2
+    if default_code.startswith('COMP-INT-') or default_code.startswith('SUBCOMP-INT-C-'):
         return 0
-    if nombre_producto.startswith('[TAPA]'):
+    if default_code.startswith('COMP-TAPA-'):
         return 1
     return 2
 
@@ -82,14 +97,32 @@ def verificar_pickings_no_bmg(odoo, nombres_pedidos):
     return sospechosos
 
 
-def cerrar_ofs(odoo, so_id, so_name, log):
-    """Cierra todas las OF abiertas del pedido, en el orden interior->tapa->libro."""
-    of_ids = odoo.execute('mrp.production', 'search', [['origin', '=', so_name]])
-    so = odoo.execute('sale.order', 'read', [so_id], ['mrp_production_ids'])[0]
-    of_ids = sorted(set(of_ids) | set(so['mrp_production_ids']))
+def cerrar_ofs(odoo, so_id, so_name, log, line_number=None):
+    """Cierra las OF abiertas del pedido, en el orden interior->tapa->libro.
+
+    line_number=None (default): cierra TODAS las lineas del pedido (uso
+    original). line_number=N: acota a las OF de esa linea puntual via
+    x_bmg_order_line - usado para cerrar solo lineas especificas de un
+    pedido con varias lineas, sin tocar el resto (ej. reportar produccion
+    real linea por linea antes de que el pedido este facturado)."""
+    if line_number is not None:
+        of_ids = odoo.execute('mrp.production', 'search', [
+            ['origin', '=', so_name], [mapeos.ODOO_MRP_PRODUCTION_BMG_ORDER_LINE_FIELD, '=', line_number],
+        ])
+    else:
+        of_ids = odoo.execute('mrp.production', 'search', [['origin', '=', so_name]])
+        so = odoo.execute('sale.order', 'read', [so_id], ['mrp_production_ids'])[0]
+        of_ids = sorted(set(of_ids) | set(so['mrp_production_ids']))
     ofs = odoo.execute('mrp.production', 'read', of_ids, ['name', 'state', 'product_qty', 'workorder_ids', 'product_id'])
     abiertas = [o for o in ofs if o['state'] not in ('done', 'cancel')]
-    abiertas.sort(key=lambda o: _orden_cierre(o['product_id'][1] if o['product_id'] else ''))
+
+    producto_ids = list({o['product_id'][0] for o in abiertas if o['product_id']})
+    default_code_por_producto = {}
+    if producto_ids:
+        for p in odoo.execute('product.product', 'read', producto_ids, ['default_code']):
+            default_code_por_producto[p['id']] = p['default_code']
+
+    abiertas.sort(key=lambda o: _orden_cierre(default_code_por_producto.get(o['product_id'][0]) if o['product_id'] else None))
 
     workorder_ids_tocados = []
     ok, errores = [], []
@@ -259,12 +292,14 @@ def chequear_y_corregir_bmg(odoo, cliente_wsdl, so_id, so_name, log):
     return corregidas
 
 
-def procesar_pedido_completo(odoo, cliente_wsdl, so_name, log=print, forzar_cantidad_picking=False):
+def procesar_pedido_completo(odoo, cliente_wsdl, so_name, log=print, forzar_cantidad_picking=False,
+                              saltear_pickings=False):
     """Proceso completo para UN pedido:
       1. Chequeo de seguridad: si tiene un picking abierto no-BMG, no toca
          nada y devuelve 'requiere_revision_manual'.
       2. Cierra las OF abiertas (interior -> tapa -> libro).
-      3. Valida el/los picking(s) BMG abiertos.
+      3. Valida el/los picking(s) BMG abiertos. Se salta por completo (sin
+         tocar ningun picking) si saltear_pickings=True.
       4. Borra de la cola de notificaciones SOLO lo generado en este proceso.
       5. Chequea el estado real en BMG y lo corrige a Entregado si esta atrasado.
     """
@@ -289,7 +324,11 @@ def procesar_pedido_completo(odoo, cliente_wsdl, so_name, log=print, forzar_cant
         }
 
     ok, errores, wo_tocados = cerrar_ofs(odoo, so_id, so_name, log)
-    pick_ok, pick_err, _ = validar_pickings(odoo, so_id, log, forzar_cantidad=forzar_cantidad_picking)
+    if saltear_pickings:
+        log("    Validacion de pickings SALTEADA (saltear_pickings=True).")
+        pick_ok, pick_err = [], []
+    else:
+        pick_ok, pick_err, _ = validar_pickings(odoo, so_id, log, forzar_cantidad=forzar_cantidad_picking)
     limpiar_cola(odoo, wo_tocados, so_id, desde_ts, log)
     corregidas = chequear_y_corregir_bmg(odoo, cliente_wsdl, so_id, so_name, log)
 
@@ -301,7 +340,7 @@ def procesar_pedido_completo(odoo, cliente_wsdl, so_name, log=print, forzar_cant
     }
 
 
-def procesar_lote(nombres_pedidos, forzar_cantidad_picking=False):
+def procesar_lote(nombres_pedidos, forzar_cantidad_picking=False, saltear_pickings=False):
     """Punto de entrada para procesar una lista de pedidos de una sola vez.
     Guarda el resultado incremental en lote_resultados.json (misma carpeta)."""
     odoo = conectar_odoo()
@@ -319,7 +358,8 @@ def procesar_lote(nombres_pedidos, forzar_cantidad_picking=False):
     out_path = os.path.join(os.path.dirname(__file__), 'lote_resultados.json')
     for nombre in nombres_pedidos:
         try:
-            r = procesar_pedido_completo(odoo, cliente_wsdl, nombre, forzar_cantidad_picking=forzar_cantidad_picking)
+            r = procesar_pedido_completo(odoo, cliente_wsdl, nombre, forzar_cantidad_picking=forzar_cantidad_picking,
+                                          saltear_pickings=saltear_pickings)
         except Exception as e:
             r = {'so_name': nombre, 'error_fatal': str(e)}
         resultados.append(r)
