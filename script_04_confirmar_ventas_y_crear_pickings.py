@@ -6,6 +6,7 @@ from common import mapeos, db_conn, odoo_conn, meli_api, fechas_entrega
 from common.notificador import enviar_email # Importar el notificador
 import common.bmg_estados_mapeo as bmg_estados_mapeo
 from common.bmg_task_sync import aplicar_accion_por_estado_bmg
+from common.departamentos import valores_departamento
 import logging
 
 _logger = logging.getLogger(__name__)
@@ -103,6 +104,7 @@ def _obtener_o_crear_contacto_envio(odoo_api, cliente_principal_id, envio_data):
         'phone': envio_data.get('Telefono', '').strip(), 
         'email': envio_data.get('Email', '').strip()
     }
+    new_partner_vals.update(valores_departamento(odoo_api, new_partner_vals['city'], new_partner_vals['country_id']))
     
     try:
         new_partner_id = partner_model.create(new_partner_vals)
