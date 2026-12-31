@@ -17,6 +17,7 @@ import unicodedata
 # Importar módulos comunes de la V2.0
 from common import mapeos, db_conn, odoo_conn, bmg_estados_mapeo, meli_api
 from common.notificador import enviar_email
+from common.departamentos import valores_departamento
 import logging
 
 _logger = logging.getLogger(__name__)
@@ -263,8 +264,8 @@ def gestionar_contacto_mercadolibros(odoo_api, trabajo):
     if es_retira_en_lad:
         ids_lad = partner_model.search([('name', '=', mapeos.ODOO_PARTNER_RETIRA_IMPrenta)])
         if ids_lad: id_envio = ids_lad[0]
-    elif mapeos.ODOO_SHIPPING_METHOD_MERCADOENVIOS.lower() in direccion: partner_model.write([id_facturacion], {'street': f"{mapeos.ODOO_SHIPPING_METHOD_MERCADOENVIOS}: {envio.get('Direccion', '')}", 'city': ciudad})
-    else: partner_model.write([id_facturacion], {'street': envio.get('Direccion', ''), 'city': ciudad})
+    elif mapeos.ODOO_SHIPPING_METHOD_MERCADOENVIOS.lower() in direccion: partner_model.write([id_facturacion], {'street': f"{mapeos.ODOO_SHIPPING_METHOD_MERCADOENVIOS}: {envio.get('Direccion', '')}", 'city': ciudad, **valores_departamento(odoo_api, ciudad, parent_country_id)})
+    else: partner_model.write([id_facturacion], {'street': envio.get('Direccion', ''), 'city': ciudad, **valores_departamento(odoo_api, ciudad, parent_country_id)})
     return id_facturacion, id_envio
 
 def crear_pedido_venta(odoo_api, trabajos, cliente_id, oportunidad_id, cliente_facturacion_id=None, cliente_envio_id=None, analytic_accounts=None):
